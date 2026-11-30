@@ -9,3 +9,6 @@ qa
 *.log
 *.dump
 *.backup
+
+backups
+ml/results

@@ -21,6 +21,8 @@ export type Order = {
   statusReason?: string;
   createdAt: string;
   total: number;
+  dataSource?: "TEST" | "OPERATIONAL";
+  payment?: { amountCents: number; method: "CASH" | "CARD" | "TRANSFER"; reference: string; recordedAt: string };
   readyAt?: string;
   sessionId?: string;
   history?: Array<{ status: OrderStatus; occurredAt: string; reason?: string }>;

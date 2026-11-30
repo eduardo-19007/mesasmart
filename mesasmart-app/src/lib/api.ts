@@ -26,7 +26,7 @@ export async function readJson(request: Request) {
 }
 
 export function apiError(error: unknown) {
-  if (error instanceof ApiError) return NextResponse.json({ error: error.message, code: error.code, details: error.details }, { status: error.status });
+  if (error instanceof ApiError) return NextResponse.json({ error: error.message, code: error.code, details: error.details }, { status: error.status, headers: error.status === 429 ? { "Retry-After": "60" } : undefined });
   const incidentId = randomUUID();
   console.error(JSON.stringify({ event: "API_ERROR", incidentId, errorType: error instanceof Error ? error.name : "Unknown", occurredAt: new Date().toISOString() }));
   return NextResponse.json({ error: "No se pudo completar la operación. Intente nuevamente.", incidentId }, { status: 503 });

@@ -14,6 +14,8 @@ export function StaffNavigation({ role }: { role: "ADMIN" | "KITCHEN" | "WAITER"
     }} className="flex h-9 items-center gap-2 rounded-md border border-[var(--line)] bg-white px-3 text-sm font-bold">
       <ArrowLeft size={16}/> Volver
     </button>
+    {role === "WAITER" && <Link href="/atencion" className="rounded-md border border-[var(--line)] bg-white px-3 py-2 text-sm font-bold">Inicio</Link>}
+    {role !== "KITCHEN" && <Link href="/pedidos" className="rounded-md border border-[var(--line)] bg-white px-3 py-2 text-sm font-bold">Historial y cobros</Link>}
     {role === "ADMIN" && <Link href="/admin" className="flex h-9 items-center gap-2 rounded-md border border-[var(--line)] bg-white px-3 text-sm font-bold"><House size={16}/> Inicio</Link>}
   </nav>;
 }

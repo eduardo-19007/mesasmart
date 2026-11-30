@@ -1,67 +1,90 @@
 # MesaSmart
 
-MVP local de pedidos por QR con PostgreSQL, Next.js, React y TypeScript.
-El protocolo operativo, pruebas en telefonos, despliegue, respaldo, carga y piloto se encuentra en [OPERACION_Y_PILOTO.md](OPERACION_Y_PILOTO.md).
+Pedidos por QR con Next.js, React, TypeScript y PostgreSQL. Node.js 22.18 o posterior; el contenedor y CI utilizan Node 24.
 
-## Preparacion
+## Instalación
 
-1. Instalar las dependencias con el gestor del proyecto: `pnpm install`.
-2. Crear `.env.local` a partir de `.env.example`, configurar PostgreSQL y mantener `DEMO_MODE=false`.
-3. Generar por separado dos secretos aleatorios: `node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"`. Usar uno en `QR_SIGNING_SECRET` y otro en `AUTH_SESSION_SECRET`.
-4. Ejecutar `node scripts/migrate.mjs`: aplica siete migraciones pendientes sin repetir las existentes.
-5. Crear un administrador siguiendo [la guia de pgAdmin](database/GUIA_PGADMIN4.md).
-6. Ejecutar `npm run dev` y abrir http://localhost:3000.
+1. Desde esta carpeta, ejecutar `pnpm install --frozen-lockfile` (pnpm 11.25.0).
+2. Copiar `.env.example` a `.env.local` y configurar PostgreSQL, `APP_URL` y `RESTAURANT_SLUG`.
+3. Generar dos secretos distintos con `node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"` y asignarlos a `AUTH_SESSION_SECRET` y `QR_SIGNING_SECRET`.
+4. Ejecutar `npm run db:migrate`. Se aplican ocho migraciones con exclusión mutua y registro transaccional. Las migraciones anteriores se conservan.
+5. Crear el administrador con `npm run staff:create -- usuario ADMIN`, proporcionando `STAFF_PASSWORD` como variable de entorno. Ver [pgAdmin](database/GUIA_PGADMIN4.md).
+6. Ejecutar `npm run check:config` y después `npm run dev`. Abrir `APP_URL`.
 
-Si las dependencias ya estan instaladas, los comandos `npm run` y `node scripts/...` no necesitan pnpm. No genere un segundo archivo de bloqueo con otro gestor.
+Nunca publicar `.env.local`, contraseñas, tokens QR o copias de la base. Una copia nueva del repositorio no contiene credenciales.
 
-## Rutas y roles
+## Funciones y permisos
 
 | Ruta | Uso |
 | --- | --- |
-| /login | Acceso del personal |
-| /mesa/M01?token=... | Carta, pedido y seguimiento mediante enlace QR vigente |
-| /cocina | Cocina y administrador: preparacion y pedido listo |
-| /atencion | Atencion y administrador: entrega y cierre |
-| /admin | Indicadores operativos reales |
-| /admin/mesas | Generacion y descarga de QR |
-| /admin/productos | Alta, edicion y disponibilidad de productos |
-| /admin/personal | Gestion de usuarios y restablecimiento de contrasenas |
+| `/mesa/M01?token=...` | Carta, carrito y seguimiento de la sesión autorizada |
+| `/cocina` | Preparación y pedido listo; rechazo motivado. ADMIN puede cancelar |
+| `/atencion` | Entrega, cierre y registro de cobro presencial para ADMIN y WAITER |
+| `/pedidos` | Historial por pedido, mesa, estado, fechas y origen de datos; ADMIN y WAITER |
+| `/admin` | Indicadores, carta, mesas, personal y auditoría |
+| `/api/admin/orders/export` | CSV del periodo, exclusivo de ADMIN, máximo 5000 pedidos |
+| `/api/health` | Salud de la base, migración y configuración requerida |
 
-El QR se genera desde administracion. Abrir /mesa/M01 sin token no concede acceso en modo real.
-Una nueva sesion QR bloquea pedidos nuevos con el acceso anterior; el seguimiento de pedidos ya creados continua hasta su vencimiento. Rotar QR_SIGNING_SECRET invalida todos los QR previos.
-APP_URL debe ser una direccion accesible desde el telefono; localhost solo funciona en el propio equipo.
+Los pedidos comienzan en Confirmado y avanzan por En preparación, Listo, Entregado y Cerrado. Las transiciones y los importes se comprueban en el servidor. Los reintentos con la misma intención conservan el pedido original. Un cambio de precio exige nueva confirmación.
 
-## Comportamiento verificado
+Renovar un QR bloquea pedidos nuevos con el acceso anterior. El seguimiento autorizado se conserva mientras existan pedidos activos y durante las 24 horas posteriores a la finalización, según las reglas de sesión. Cambiar `QR_SIGNING_SECRET` invalida todos los tokens anteriores.
 
-- Persistencia transaccional, idempotencia de pedidos y control de cambios de estado concurrentes.
-- Sesiones QR persistidas y revocables; consulta de pedidos limitada a su mesa o personal autorizado.
-- Usuarios delimitados al restaurante configurado en RESTAURANT_SLUG.
-- Contrasenas almacenadas como hashes scrypt; cookies firmadas HttpOnly y validacion del usuario en cada solicitud.
-- Cambiar rol, contrasena o estado del personal invalida sesiones anteriores. Cerrar sesion invalida sus cookies existentes.
-- Indicadores calculados desde pedidos reales; sin porcentajes de satisfaccion o disponibilidad inventados.
-- Cancelacion administrativa y rechazo de cocina con motivo visible para el cliente.
-- Reconfirmacion obligatoria cuando el precio vigente difiere del mostrado en el carrito.
-- Regenerar un QR bloquea pedidos nuevos con el acceso anterior, pero conserva el seguimiento de pedidos ya registrados hasta su vencimiento.
-- Estimaciones iniciales configuradas, no un modelo de inteligencia artificial entrenado.
-- DEMO_MODE=true solo habilita demostracion de carta/pedidos en desarrollo; no sustituye PostgreSQL para toda la administracion.
+El cobro presencial se registra una sola vez, después de la entrega, con importe exacto, medio, fecha y actor. Repetir el mismo registro devuelve el resultado existente. Cerrar el pedido no implica cobro. Tarjeta y transferencia indican operaciones externas ya verificadas por el personal: esta aplicación no procesa tarjetas ni emite comprobantes fiscales.
 
-## Verificacion
+Los diálogos de carrito, excepciones, productos y contraseñas permiten Escape, retienen el foco y lo devuelven al control de origen. Los mensajes de error se anuncian y la navegación tiene foco visible.
 
-Con PostgreSQL configurado, migraciones aplicadas y servidor activo:
+## Datos de prueba y Machine Learning
+
+`ORDER_DATA_SOURCE=TEST` es el valor predeterminado. Usar `OPERATIONAL` únicamente al registrar servicio real autorizado. Cada pedido conserva su origen. El historial y el CSV permiten separarlos.
+
+La estimación visible usa los minutos base. El experimento Ridge se documenta en [ml/README.md](ml/README.md). `ML_SHADOW_MODE=true` guarda una comparación sin sustituir el valor operativo. `ML_MODEL_DIRECTORY` elige la carpeta del modelo. Un artefacto ausente o incompatible conserva la regla base.
+
+`node scripts/export-ml-data.mjs` requiere `ML_EXPORT_AUTHORIZED=true` y exporta únicamente pedidos OPERATIONAL con tiempos válidos. La autorización técnica no sustituye consentimiento, revisión de procedencia y exclusión de incidencias. No se incluyen observaciones ni identificadores en el CSV de entrenamiento.
+
+## Verificación
 
 ```powershell
 npm run lint
+npm run test:client
+npm run test:ml
+npm run test:ops
 npm run build
-node scripts/check-database.mjs
+npm run db:migrate
+npm run check:config
+npm run start
+# En otra terminal, contra la misma base de pruebas:
 npm run test:integration
-npm run test:load
 ```
 
-Las pruebas de integracion crean y eliminan registros temporales por identificadores; ejecutarlas preferentemente en una base de pruebas. No se deben ejecutar contra produccion. Las secuencias pueden avanzar aunque se eliminen los registros. La prueba de carga es de solo lectura y tambien debe apuntar a un entorno propio de pruebas.
-Resultado automatizado: qa/integration-results.json.
-La suite necesita que el servidor use la misma base y configuracion que .env.local.
+La integración crea registros temporales y los elimina por sus identificadores. Ejecutarla en una base aislada, nunca en producción. `TEST_BASE_URL` debe coincidir con la instancia comprobada. Los resultados se escriben en `qa/`, excluida de Git.
 
-## Alcance
+## Despliegue manual
 
-MVP probado localmente; no equivale a un despliegue productivo certificado.
-Faltan evidencias de piloto, validacion academica y operacion Cloud. Consulte el informe de revision antes de presentar resultados como logrados.
+1. Crear PostgreSQL y credenciales exclusivas de la aplicación. Separar el usuario de migración del usuario operativo con mínimos privilegios. Revisar la semilla de ejemplo antes de habilitar clientes.
+2. Configurar variables del proveedor, `DEMO_MODE=false`, `APP_URL=https://dominio` y secretos aleatorios distintos. El proveedor debe terminar TLS antes de la aplicación.
+3. Instalar dependencias, aplicar `npm run db:migrate`, crear ADMIN y ejecutar `npm run check:config -- --production`.
+4. Ejecutar `npm run build` y `npm run start`, o construir `docker build -t mesasmart .` y ejecutar el contenedor con sus variables. El contenedor utiliza la salida standalone y usuario sin privilegios.
+5. Ejecutar `npm run check:deployment` con `APP_URL` del despliegue. Configurar un monitor externo sobre `/api/health`, alertas, registros del proveedor y reversión a la versión anterior.
+6. Probar desde PC y celular: login, QR, precio actualizado, recarga, renovación del QR, cocina, entrega, cierre, cobro y consulta del historial.
+
+`TRUST_PROXY=true` solo es válido si el proxy sobrescribe `X-Forwarded-For`. Habilita el límite adicional de acceso por dirección. El límite por usuario y por sesión de mesa no depende de esa cabecera. Las respuestas de API no se cachean.
+
+## Respaldos y restauración
+
+Instalar PostgreSQL Client Tools compatibles con el servidor. Si no están en PATH, configurar `PG_BIN` con su carpeta `bin`. Las herramientas no pasan contraseñas en argumentos.
+
+```powershell
+npm run db:backup -- ./backups/mesasmart.backup
+# Crear primero una base VACÍA y distinta. No usar la base operativa.
+$env:RESTORE_DATABASE_URL="postgresql://usuario:clave@servidor/mesasmart_restauracion"
+npm run db:restore -- ./backups/mesasmart.backup
+Remove-Item Env:RESTORE_DATABASE_URL
+```
+
+El respaldo genera una huella SHA-256. La restauración comprueba la huella, rechaza la base de origen y destinos con objetos, y utiliza una transacción. Informa duración y conteos. Nunca utiliza `--clean`. El respaldo contiene datos sensibles: conservarlo cifrado y con acceso restringido fuera de Git. Comprobar además conteos e historial esperado y el acceso de la aplicación restaurada. Definir frecuencia de copias, retención, RPO y RTO antes de operar.
+
+## Carga
+
+`npm run test:load` realiza lecturas. Configurar `LOAD_TEST_URL`, `LOAD_TEST_REQUESTS` y `LOAD_TEST_CONCURRENCY` solo contra un entorno autorizado. Cada solicitud tiene tiempo máximo. `npm run test:load:orders` comprueba escrituras concurrentes con registros aislados y limpieza; exige `LOAD_TEST_WRITE=true`. Los resultados dependen del entorno y no representan capacidad productiva garantizada.
+
+La publicación Cloud, aceptación con usuarios, operación del monitor y evaluación con datos reales requieren ejecución y evidencia del entorno de destino.

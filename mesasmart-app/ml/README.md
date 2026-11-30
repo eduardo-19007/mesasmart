@@ -12,12 +12,14 @@ Desde mesasmart-app, con Python 3.12 y Node 22 disponibles:
 ```powershell
 python -m pip install --target .ml-deps -r ml/requirements.txt
 python ml/train.py --demo
+$env:ML_EXPORT_AUTHORIZED="true" # Solo con autorización real
 node scripts/export-ml-data.mjs
 python ml/train.py --csv ml/data/observed.csv --output ml/results/observed
 ```
 
-La exportación del 28/09/2026 encontró **0 registros elegibles**. No hay evidencia
-de evaluación con pedidos reales. El exportador excluye cancelados/rechazados,
+El exportador exige autorización explícita y selecciona exclusivamente pedidos
+con `data_source=OPERATIONAL`. Las demostraciones permanecen como TEST.
+No hay evaluación operativa acreditada hasta obtener datos reales autorizados. El exportador excluye cancelados/rechazados,
 no incluye nombres, observaciones ni identificadores, y exige tiempos positivos.
 Un responsable debe excluir ensayos y registrar autorización/procedencia antes de entrenar.
 No usar como baseline una estimación ML futura: el contrato actual presupone la regla configurada.
@@ -36,7 +38,7 @@ predicción frente a Python y rechaza artefactos y entradas incompatibles.
 `ml/inference.mjs` contiene la inferencia portable. Con `ML_SHADOW_MODE=true`,
 el registro de pedidos guarda una comparación experimental en el evento CONFIRMED:
 predicción, referencia, cantidad, procedencia y SHA-256 del modelo. Por defecto está
-desactivado. Los artefactos se cargan desde `ml/results/demo`.
+desactivado. Los artefactos se cargan desde `ML_MODEL_DIRECTORY` (predeterminado `ml/results/demo`).
 Un archivo ausente o incompatible conserva el registro normal con la regla base.
 La estimación visible y el exportador de entrenamiento conservan esa regla; el
 resultado experimental no sustituye la validación operativa. No se registra una

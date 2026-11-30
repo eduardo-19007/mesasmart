@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Plus, Pencil, X } from "lucide-react";
 import type { MenuItem } from "@/lib/data";
+import { useDialog } from "./use-dialog";
 const blank: MenuItem = { id: "", name: "", description: "", category: "Fondos", price: 1, minutes: 10, image: "", available: true };
 
 export function ProductManager() {
@@ -12,6 +13,7 @@ export function ProductManager() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const dialogRef = useDialog(Boolean(editing), () => { if (!busy) setEditing(null); });
   const [loading, setLoading] = useState(true);
   async function load() {
     try {
@@ -47,7 +49,7 @@ export function ProductManager() {
       <div className="min-w-0 flex-1"><p className="text-xs text-[var(--teal)]">{product.category}</p><h2 className="font-bold">{product.name}</h2><p className="mt-2">S/ {product.price.toFixed(2)} · {product.minutes} min</p><p className="text-sm text-[var(--muted)]">{product.available ? "Disponible" : "No disponible"}</p></div>
       <button title={"Editar " + product.name} onClick={() => { setEditing({ ...product }); setIsNew(false); setError(""); }} className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-[var(--line)]"><Pencil size={18}/></button>
     </article>)}</div>
-    {editing && <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"><form onSubmit={save} role="dialog" aria-modal="true" aria-label={isNew ? "Nuevo producto" : "Editar producto"} className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-md bg-white p-5">
+    {editing && <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"><form ref={dialogRef as React.RefObject<HTMLFormElement>} tabIndex={-1} onSubmit={save} role="dialog" aria-modal="true" aria-label={isNew ? "Nuevo producto" : "Editar producto"} className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-md bg-white p-5">
       <div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-bold">{isNew ? "Nuevo producto" : "Editar producto"}</h2><button type="button" disabled={busy} title="Cerrar editor" onClick={() => setEditing(null)}><X size={20}/></button></div>
       {error && <p role="alert" className="mb-3 text-[var(--coral)]">{error}</p>}
       <div className="grid gap-4 sm:grid-cols-2">

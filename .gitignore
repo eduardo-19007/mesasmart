@@ -1,5 +1,6 @@
 # Only application source and CI belong in this repository.
 /*
+!/README.md
 !/.gitignore
 !/.github/
 !/mesasmart-app/

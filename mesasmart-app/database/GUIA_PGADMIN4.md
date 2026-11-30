@@ -99,9 +99,10 @@ Aplicada: database/004_staff_audit.sql
 Aplicada: database/005_product_audit.sql
 Aplicada: database/006_review_integrity.sql
 Aplicada: database/007_table_audit.sql
+Aplicada: database/008_operational_completion.sql
 ```
 
-Si vuelve a ejecutar el comando, las siete migraciones deben aparecer como `Omitida`. Esto confirma que el proceso es repetible.
+Si vuelve a ejecutar el comando, las ocho migraciones deben aparecer como `Omitida`. Esto confirma que el proceso es repetible.
 
 ## 6. Verificar la estructura en pgAdmin
 
@@ -124,7 +125,7 @@ Si vuelve a ejecutar el comando, las siete migraciones deben aparecer como `Omit
 4. Abra **Tools > Query Tool** sobre la base `mesasmart`.
 5. Abra y ejecute `database/verificar_instalacion.sql`.
 
-La verificación debe informar un restaurante, 12 mesas, ocho productos y siete migraciones aplicadas en una instalacion inicial; los conteos de datos cambian con el uso.
+La verificación debe informar un restaurante, 12 mesas, ocho productos y ocho migraciones aplicadas en una instalacion inicial; los conteos de datos cambian con el uso.
 
 La estructura incluye 13 tablas. No elimine tablas ni registros para igualar los conteos de una instalacion inicial.
 
@@ -183,3 +184,5 @@ order by e.occurred_at desc;
 ## 11. Respaldo inicial
 
 Cuando haya verificado el sistema, haga clic derecho en la base `mesasmart`, seleccione **Backup**, elija formato **Custom** y guarde un archivo `.backup`. Este respaldo puede restaurarse posteriormente mediante la opción **Restore** de pgAdmin.
+
+La versión actual añade `008_operational_completion.sql` después de 007. Ejecutar `node scripts/migrate.mjs` aplica la lista completa y registra las ocho migraciones. Incluye cobros presenciales, origen de datos y límites de solicitudes.

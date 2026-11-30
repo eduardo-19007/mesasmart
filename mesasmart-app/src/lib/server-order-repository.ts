@@ -11,11 +11,11 @@ import { menu } from "./data";
 import { experimentalEstimate } from "./server-estimation";
 
 type Input = { table: string; sessionId: string; idempotencyKey: string; expectedTotalCents: number; note?: string; items: Array<{ productId: string; quantity: number; expectedUnitPriceCents?: number }> };
-type ListOptions = { states?: OrderStatus[]; limit?: number; offset?: number };
+type ListOptions = { states?: OrderStatus[]; limit?: number; offset?: number; from?: string; to?: string; table?: string; source?: string; search?: string };
 type DbStatus = "CONFIRMED" | "PREPARING" | "READY" | "DELIVERED" | "CLOSED" | "CANCELLED" | "REJECTED";
 const db: Record<OrderStatus, DbStatus> = { Confirmado: "CONFIRMED", "En preparación": "PREPARING", Listo: "READY", Entregado: "DELIVERED", Cerrado: "CLOSED", Cancelado: "CANCELLED", Rechazado: "REJECTED" };
 const labels = Object.fromEntries(Object.entries(db).map(([a, b]) => [b, a])) as Record<DbStatus, OrderStatus>;
-type Row = { id: string; table: string; status: DbStatus; estimate: number; note: string | null; created_at: Date; ready_at: Date | null; session_id: string; total: number; status_reason: string | null; items: Order["items"]; history: Array<{ status: DbStatus; occurredAt: string; reason?: string }> };
+type Row = { data_source: "TEST" | "OPERATIONAL"; payment: Order["payment"] | null; id: string; table: string; status: DbStatus; estimate: number; note: string | null; created_at: Date; ready_at: Date | null; session_id: string; total: number; status_reason: string | null; items: Order["items"]; history: Array<{ status: DbStatus; occurredAt: string; reason?: string }> };
 
 class PostgresOrderRepository {
   constructor(private sql: Sql) {}
@@ -23,7 +23,7 @@ class PostgresOrderRepository {
   private async read(id?: string, options: ListOptions = {}) {
     const tenant = await restaurantId();
     const rows = await this.sql<Row[]>`
-      select o.public_code as id, dt.code as table, o.status, o.estimated_minutes as estimate,
+      select o.data_source, (select json_build_object('amountCents', op.amount_cents, 'method', op.method, 'reference', op.reference, 'recordedAt', op.recorded_at) from order_payments op where op.order_id=o.id) as payment, o.public_code as id, dt.code as table, o.status, o.estimated_minutes as estimate,
         o.notes as note, o.created_at, o.ready_at, ts.id as session_id,
         (o.subtotal_cents::numeric / 100) as total,
         (select coalesce(json_agg(json_build_object('status', e.to_status, 'occurredAt', e.occurred_at, 'reason', e.metadata->>'reason') order by e.occurred_at, e.id), '[]') from order_events e where e.order_id=o.id) as history,
@@ -36,10 +36,15 @@ class PostgresOrderRepository {
       left join order_items oi on oi.order_id = o.id left join products p on p.id = oi.product_id
       where o.restaurant_id = ${tenant} ${id ? this.sql`and o.public_code = ${id}` : this.sql``}
       ${options.states?.length ? this.sql`and o.status::text in ${this.sql(options.states.map(s => db[s]))}` : this.sql``}
+      ${options.from ? this.sql`and o.created_at >= (${options.from}::date::timestamp at time zone 'America/Lima')` : this.sql``}
+      ${options.to ? this.sql`and o.created_at < ((${options.to}::date+1)::timestamp at time zone 'America/Lima')` : this.sql``}
+      ${options.table ? this.sql`and dt.code=${options.table}` : this.sql``}
+      ${options.source ? this.sql`and o.data_source=${options.source}` : this.sql``}
+      ${options.search ? this.sql`and o.public_code=${options.search}` : this.sql``}
       group by o.id, dt.code, ts.id order by o.created_at desc, o.id
       limit ${id ? 1 : options.limit ?? 100} offset ${options.offset ?? 0}`;
     return rows.map(row => ({
-      id: row.id, table: row.table, status: labels[row.status],
+      dataSource: row.data_source, payment: row.payment ?? undefined, id: row.id, table: row.table, status: labels[row.status],
       elapsed: Math.max(0, Math.floor(((row.ready_at ? new Date(row.ready_at).getTime() : Date.now()) - new Date(row.created_at).getTime()) / 60000)),
       estimate: row.estimate, note: row.note ?? undefined, createdAt: new Date(row.created_at).toISOString(),
       readyAt: row.ready_at ? new Date(row.ready_at).toISOString() : undefined,
@@ -78,8 +83,8 @@ class PostgresOrderRepository {
       const estimate = Math.max(...products.map(p => p.base_minutes));
       const shadowEstimate = await experimentalEstimate(estimate, input.items.reduce((sum, item) => sum + item.quantity, 0));
       const [order] = await tx`insert into orders
-        (restaurant_id, table_session_id, status, notes, subtotal_cents, estimated_minutes, idempotency_key, request_hash, confirmed_at)
-        values (${tenant}, ${session.id}, 'CONFIRMED', ${input.note ?? null}, ${subtotal}, ${estimate}, ${input.idempotencyKey}, ${fingerprint}, now()) returning id, public_code`;
+        (restaurant_id, table_session_id, status, notes, subtotal_cents, estimated_minutes, idempotency_key, request_hash, confirmed_at, data_source)
+        values (${tenant}, ${session.id}, 'CONFIRMED', ${input.note ?? null}, ${subtotal}, ${estimate}, ${input.idempotencyKey}, ${fingerprint}, now(), ${process.env.ORDER_DATA_SOURCE === "OPERATIONAL" ? "OPERATIONAL" : "TEST"}) returning id, public_code`;
       for (const item of input.items) {
         const p = products.find(p => p.slug === item.productId)!;
         await tx`insert into order_items (order_id, product_id, product_name, unit_price_cents, quantity)

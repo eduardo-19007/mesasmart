@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID, scryptSync, createHmac } from "node:crypto";
+import { randomBytes, randomUUID, scryptSync, createHmac, createHash } from "node:crypto";
 import { writeFile, mkdir } from "node:fs/promises";
 import postgres from "postgres";
 
@@ -29,7 +29,7 @@ async function request(path, { cookie, token, body, method = "GET", raw, origin 
   });
   const text = await response.text();
   let data; try { data = JSON.parse(text); } catch { data = null; }
-  return { status: response.status, body: data, cookie: response.headers.get("set-cookie")?.split(";")[0], location: response.headers.get("location") };
+  return { status: response.status, body: data, text, headers: response.headers, cookie: response.headers.get("set-cookie")?.split(";")[0], location: response.headers.get("location") };
 }
 function check(name, actual, expected) {
   assert.deepEqual(actual, expected, name);
@@ -84,6 +84,12 @@ try {
   check("Cookie anterior revocada tras cambio propio", (await request("/atencion", { cookie: oldWaiterCookie })).location, "/login");
   check("Nueva sesión continúa activa", (await request("/atencion", { cookie: waiter })).status, 200);
   check("Cocina sin permiso administrativo", (await request("/api/admin/products", { cookie: kitchen })).status, 401);
+  check("Historial accesible a atención", (await request("/pedidos", { cookie: waiter })).status, 200);
+  check("Cocina no accede al historial de cobros", (await request("/pedidos", { cookie: kitchen })).location, "/cocina");
+  check("Historial rechaza filtro de estado inválido", (await request("/api/orders?status=invalid", { cookie: admin })).status, 400);
+  check("Historial rechaza fechas imposibles", (await request("/api/orders?from=2026-02-30", { cookie: admin })).status, 400);
+  check("Historial rechaza origen de datos inválido", (await request("/api/orders?source=REAL", { cookie: admin })).status, 400);
+  check("Exportación protegida", (await request("/api/admin/orders/export?from=2026-01-01&to=2026-01-02", { cookie: waiter })).status, 403);
   check("Atención tiene pantalla propia", (await request("/atencion", { cookie: waiter })).status, 200);
   check("Cocina redirige fuera de administración", (await request("/admin", { cookie: kitchen })).location, "/cocina");
   let managedCode = "";
@@ -162,7 +168,28 @@ try {
   check("Pedido listo", (await request("/api/orders/" + id + "/status", { method: "PATCH", cookie: kitchen, body: { status: "Listo" } })).status, 200);
   check("Cocina no puede entregar", (await request("/api/orders/" + id + "/status", { method: "PATCH", cookie: kitchen, body: { status: "Entregado" } })).status, 403);
   check("Atención confirma entrega", (await request("/api/orders/" + id + "/status", { method: "PATCH", cookie: waiter, body: { status: "Entregado" } })).status, 200);
+  check("Cobro anónimo rechazado", (await request("/api/orders/" + id + "/payment", { method: "POST", body: { amountCents: 2500, method: "CASH" } })).status, 403);
+  check("Cocina no registra cobros", (await request("/api/orders/" + id + "/payment", { method: "POST", cookie: kitchen, body: { amountCents: 2500, method: "CASH" } })).status, 403);
+  check("Cobro debe coincidir con el total", (await request("/api/orders/" + id + "/payment", { method: "POST", cookie: waiter, body: { amountCents: 1, method: "CASH" } })).status, 409);
+  const payments = await Promise.all([1,2].map(() => request("/api/orders/" + id + "/payment", { method: "POST", cookie: waiter, body: { amountCents: 2500, method: "CASH", reference: "" } })));
+  check("Cobro concurrente idempotente", payments.map(p => p.status), [200,200]);
+  const [paymentCount] = await sql`select count(*)::int as count from order_payments p join orders o on o.id=p.order_id where o.public_code=${id} and o.restaurant_id=${tenant.id}`;
+  check("Un solo cobro persistido", paymentCount.count, 1);
+  check("Reintento con otro medio rechazado", (await request("/api/orders/" + id + "/payment", { method: "POST", cookie: admin, body: { amountCents: 2500, method: "CARD" } })).status, 409);
   check("Atención cierra", (await request("/api/orders/" + id + "/status", { method: "PATCH", cookie: waiter, body: { status: "Cerrado" } })).status, 200);
+  const history = await request("/api/orders?search=" + id + "&status=Cerrado&table=" + tables[0], { cookie: waiter });
+  check("Historial conserva pedido cerrado", history.body.data.map(o => o.id), [id]);
+  check("Detalle conserva cobro y origen", [history.body.data[0].payment.amountCents, history.body.data[0].dataSource], [2500,"TEST"]);
+  const [foreignOrder] = await sql`insert into table_sessions (table_id, token_hash, expires_at) select id, ${prefix + "-other-session"}, now()+interval '1 hour' from dining_tables where restaurant_id=${tenant.id} and code=${tables[1]} returning id`;
+  const [otherRestaurantOrder] = await sql`insert into orders (restaurant_id,table_session_id,status,subtotal_cents,idempotency_key) values (${foreignId},${foreignOrder.id},'DELIVERED',100,${randomUUID()}) returning id,public_code`;
+  try { check("Cobro de otro restaurante protegido", (await request("/api/orders/" + otherRestaurantOrder.public_code + "/payment", { method: "POST", cookie: admin, body: { amountCents: 100, method: "CASH" } })).status, 404); }
+  finally { await sql`delete from orders where id=${otherRestaurantOrder.id}`; }
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const exported = await request(`/api/admin/orders/export?from=${today}&to=${today}&search=${id}`, { cookie: admin });
+  check("Exportación CSV disponible", [exported.status, exported.headers.get("content-type")], [200,"text/csv; charset=utf-8"]);
+  check("CSV conserva cobro sin notas privadas", exported.text.includes(id) && exported.text.includes('"25.00"') && !exported.text.includes("QA regression"), true);
+  check("Separación de pruebas y operación", (await request("/api/orders?search=" + id + "&source=OPERATIONAL", { cookie: admin })).body.data.length, 0);
+  check("Exportación exige periodo explícito", (await request("/api/admin/orders/export", { cookie: admin })).status, 400);
   const queue = await request("/api/kitchen/orders", { cookie: kitchen });
   check("Cerrado fuera de cocina", queue.body.data.some(x => x.id === id), false);
   const [events] = await sql`select count(*)::int as count from order_events e join orders o on o.id=e.order_id where o.public_code=${id}`;
@@ -191,6 +218,12 @@ try {
   check("HU10 auditoría incluye pedidos", audit.body.data.some(event => event.area === 'Pedidos'), true);
   check("HU10 auditoría incluye acceso", audit.body.data.some(event => event.action === 'LOGIN_SUCCEEDED'), true);
   check("HU10 paginación inválida rechazada", (await request('/api/admin/audit?page=0', { cookie: admin })).status, 400);
+  check("Auditoría registra un solo cobro", audit.body.data.filter(e => e.action === "PAYMENT_RECORDED" && e.metadata.order === id).length, 1);
+  const [rateSession] = await sql`select id from table_sessions where token_hash=${createHash("sha256").update(otherToken).digest("hex")}`;
+  const rateBucket = createHash("sha256").update("orders:" + rateSession.id).digest("hex");
+  await sql`insert into request_limits(bucket,attempts) values (${rateBucket},120) on conflict(bucket) do update set attempts=120,window_started=now()`;
+  const limited = await request("/api/orders", { method: "POST", token: otherToken, body: { ...body, table: tables[1], idempotencyKey: randomUUID() } });
+  check("Límite de pedidos por sesión", [limited.status, limited.headers.get("retry-after")], [429,"60"]);
   check("Auditoría administrativa disponible", audit.status, 200);
   check("Auditoría registra mesas", audit.body.data.some(event => event.action === "TABLE_CREATED" && event.target === managedCode), true);
   check("Auditoría registra contraseña propia", audit.body.data.some(event => event.action === "PASSWORD_CHANGED"), true);
@@ -210,6 +243,9 @@ try {
       await tx`delete from order_events where order_id in (select o.id from orders o join table_sessions ts on ts.id=o.table_session_id where ts.table_id in ${tx(tableIds)})`;
       await tx`delete from order_items where order_id in (select o.id from orders o join table_sessions ts on ts.id=o.table_session_id where ts.table_id in ${tx(tableIds)})`;
       await tx`delete from orders where table_session_id in (select id from table_sessions where table_id in ${tx(tableIds)})`;
+      const rateSessions = await tx`select id from table_sessions where table_id in ${tx(tableIds)}`;
+      const rateKeys = rateSessions.map(s => createHash("sha256").update("orders:" + s.id).digest("hex"));
+      if (rateKeys.length) await tx`delete from request_limits where bucket in ${tx(rateKeys)}`;
       await tx`delete from table_sessions where table_id in ${tx(tableIds)}`;
       await tx`delete from table_audit_events where table_id in ${tx(tableIds)} or actor_user_id in ${tx(userIds)}`;
       await tx`delete from dining_tables where id in ${tx(tableIds)}`;

@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: mesasmart-app
@@ -26,6 +26,7 @@ jobs:
       RESTAURANT_SLUG: miraflores
       DEMO_MODE: 'false'
       APP_URL: http://localhost:3000
+      ORDER_DATA_SOURCE: TEST
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,9 +36,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm test:ml
+      - run: pnpm test:ops
       - run: pnpm test:client
       - run: pnpm build
       - run: pnpm db:migrate
+      - run: pnpm check:config
       - run: |
           mkdir -p qa
           pnpm start > qa/ci-server.log 2>&1 &
@@ -45,6 +48,14 @@ jobs:
       - run: pnpm test:integration
       - run: node scripts/review-probes.mjs
       - run: node scripts/audit-offset-prices.mjs
+      - run: pnpm check:deployment
+      - name: Verify backup and isolated restore
+        env:
+          RESTORE_DATABASE_URL: postgresql://mesasmart_test:isolated-ci-only@localhost:5432/mesasmart_restore
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE mesasmart_restore'
+          node scripts/database-backup.mjs ./backups/ci.backup
+          node scripts/database-restore.mjs ./backups/ci.backup
       - run: node scripts/release-manifest.mjs
       - uses: actions/upload-artifact@v4
         if: always()

@@ -16,3 +16,6 @@ button, input, textarea { font: inherit; }
 button { cursor: pointer; }
 .scrollbar-none::-webkit-scrollbar { display: none; }
 .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; scroll-behavior: auto !important; } }

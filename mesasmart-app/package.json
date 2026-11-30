@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "build": "next build --webpack",
+    "start": "node scripts/start.mjs",
     "lint": "eslint",
     "test:integration": "node scripts/test-integration.mjs",
     "test:ml": "node --test scripts/test-ml.mjs",
@@ -13,7 +13,13 @@
     "test:load": "node scripts/load-test.mjs",
     "db:migrate": "node scripts/migrate.mjs",
     "db:check": "node scripts/check-database.mjs",
-    "staff:create": "node scripts/create-staff.mjs"
+    "staff:create": "node scripts/create-staff.mjs",
+    "check:config": "node scripts/preflight.mjs",
+    "check:deployment": "node scripts/check-deployment.mjs",
+    "db:backup": "node scripts/database-backup.mjs",
+    "db:restore": "node scripts/database-restore.mjs",
+    "test:ops": "node --test scripts/test-database-tools.mjs",
+    "test:load:orders": "node scripts/load-test-orders.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.48.0",
@@ -35,5 +41,8 @@
     "tailwindcss": "^4",
     "typescript": "^5"
   },
-  "packageManager": "pnpm@11.25.0"
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22.18.0"
+  }
 }

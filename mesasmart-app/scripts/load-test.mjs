@@ -14,10 +14,10 @@ async function worker() {
     cursor += 1;
     const start = performance.now();
     try {
-      const response = await fetch(new URL(path, base), { cache: "no-store" });
+      const response = await fetch(new URL(path, base), { cache: "no-store", signal: AbortSignal.timeout(15000) });
+      await response.arrayBuffer();
       durations.push(performance.now() - start);
       statuses.set(response.status, (statuses.get(response.status) ?? 0) + 1);
-      await response.arrayBuffer();
     } catch {
       durations.push(performance.now() - start);
       statuses.set("network_error", (statuses.get("network_error") ?? 0) + 1);

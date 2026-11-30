@@ -1,3 +1,4 @@
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authenticate, setStaffSession } from "@/lib/staff-auth";
@@ -9,6 +10,10 @@ export async function POST(request: Request) {
   try {
     const parsed = schema.safeParse(await readJson(request));
     if (!parsed.success) return NextResponse.json({ error: "Ingrese usuario y contraseña válidos" }, { status: 400 });
+    if (process.env.TRUST_PROXY === "true") {
+      const address = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+      if (address && address.length <= 100) await enforceRateLimit("login-ip:" + address, 100, 900);
+    }
     const sql = getDatabase();
     const [attempt] = await sql`insert into auth_attempts (username, attempts) values (${parsed.data.username}, 1)
       on conflict (username) do update set
