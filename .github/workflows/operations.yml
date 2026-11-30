@@ -1,0 +1,67 @@
+name: MesaSmart operations
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+    - cron: '43 8 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mesasmart-operations-${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  deployment:
+    if: vars.OPS_MONITOR_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 */6 * * *')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      APP_URL: ${{ vars.APP_URL }}
+      DEPLOYMENT_TIMEOUT_MS: '90000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check public deployment
+        run: node mesasmart-app/scripts/check-deployment.mjs
+
+  backup:
+    if: vars.OPS_BACKUP_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '43 8 * * *')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PGDATABASE: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Create encrypted database backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PGDATABASE" || { echo 'Configure BACKUP_DATABASE_URL'; exit 1; }
+          test "${#BACKUP_PASSPHRASE}" -ge 32 || { echo 'BACKUP_PASSPHRASE requires at least 32 characters'; exit 1; }
+          umask 077
+          mkdir -p "$RUNNER_TEMP/mesasmart-backup"
+          trap 'rm -f "$RUNNER_TEMP/mesasmart-backup/database.backup"' EXIT
+          docker run --rm --env PGDATABASE --env PGCONNECT_TIMEOUT=30 \
+            --mount "type=bind,source=$RUNNER_TEMP/mesasmart-backup,target=/backup" \
+            postgres:18 sh -c 'exec pg_dump --dbname="$PGDATABASE" --format=custom --no-owner --no-acl --file=/backup/database.backup'
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-fd 0 --symmetric --cipher-algo AES256 \
+            --output "$RUNNER_TEMP/mesasmart-backup/database.backup.gpg" \
+            "$RUNNER_TEMP/mesasmart-backup/database.backup"
+          cd "$RUNNER_TEMP/mesasmart-backup"
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --pinentry-mode loopback \
+            --passphrase-fd 0 --output /dev/null --decrypt database.backup.gpg
+          sha256sum database.backup.gpg > database.backup.gpg.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mesasmart-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/mesasmart-backup/database.backup.gpg
+            ${{ runner.temp }}/mesasmart-backup/database.backup.gpg.sha256
+          if-no-files-found: error
+          retention-days: 7

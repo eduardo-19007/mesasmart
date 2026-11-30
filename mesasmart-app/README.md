@@ -83,7 +83,15 @@ Remove-Item Env:RESTORE_DATABASE_URL
 
 El respaldo genera una huella SHA-256. La restauración comprueba la huella, rechaza la base de origen y destinos con objetos, y utiliza una transacción. Informa duración y conteos. Nunca utiliza `--clean`. El respaldo contiene datos sensibles: conservarlo cifrado y con acceso restringido fuera de Git. Comprobar además conteos e historial esperado y el acceso de la aplicación restaurada. Definir frecuencia de copias, retención, RPO y RTO antes de operar.
 
-## Carga
+## Operación programada en GitHub Actions
+
+El workflow `MesaSmart operations` permanece desactivado hasta configurar las variables del repositorio. En Settings > Secrets and variables > Actions, definir `APP_URL` con la URL pública y `OPS_MONITOR_ENABLED=true` para comprobar salud, carta y login cada seis horas. Permite hasta 90 segundos por respuesta para el arranque de instancias inactivas. Es una comprobación periódica, no monitoreo continuo ni una garantía de disponibilidad. Activar las notificaciones de workflows fallidos en las preferencias de GitHub y comprobar su recepción.
+
+Para habilitar una copia diaria a las 03:43 de Lima (08:43 UTC), configurar `OPS_BACKUP_ENABLED=true` y los secretos `BACKUP_DATABASE_URL` (conexión directa de PostgreSQL) y `BACKUP_PASSPHRASE` (secreto aleatorio de al menos 32 caracteres, conservado también en un gestor de contraseñas). No reutilizar los secretos de sesión o QR. El runner usa cliente PostgreSQL 18, cifra la copia con GPG AES256 y publica únicamente el archivo cifrado y su SHA-256 como artefactos con retención de siete días. La copia sin cifrar se elimina al finalizar el paso. Restringir el acceso al repositorio y revisar las políticas del proveedor antes de guardar datos operativos.
+
+Ejecutar primero Actions > MesaSmart operations > Run workflow y verificar ambos jobs. Descargar una copia cifrada y su huella, comprobar `sha256sum -c database.backup.gpg.sha256`, descifrar con `gpg --output restored.backup --decrypt database.backup.gpg` y realizar una restauración en una base vacía separada. Conservar una copia externa y la clave de recuperación fuera de GitHub. La programación puede retrasarse o deshabilitarse por inactividad del repositorio; revisar ejecuciones. No se considera operativo hasta comprobar la ejecución, el descifrado, la restauración y las notificaciones. Objetivo inicial de frecuencia: 24 horas; RPO y RTO reales requieren medición y aceptación.
+
+## Pruebas de carga
 
 `npm run test:load` realiza lecturas. Configurar `LOAD_TEST_URL`, `LOAD_TEST_REQUESTS` y `LOAD_TEST_CONCURRENCY` solo contra un entorno autorizado. Cada solicitud tiene tiempo máximo. `npm run test:load:orders` comprueba escrituras concurrentes con registros aislados y limpieza; exige `LOAD_TEST_WRITE=true`. Los resultados dependen del entorno y no representan capacidad productiva garantizada.
 
