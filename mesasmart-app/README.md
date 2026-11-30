@@ -91,6 +91,8 @@ Para habilitar una copia diaria a las 03:43 de Lima (08:43 UTC), configurar `OPS
 
 Ejecutar primero Actions > MesaSmart operations > Run workflow y verificar ambos jobs. Descargar una copia cifrada y su huella, comprobar `sha256sum -c database.backup.gpg.sha256`, descifrar con `gpg --output restored.backup --decrypt database.backup.gpg` y realizar una restauración en una base vacía separada. Conservar una copia externa y la clave de recuperación fuera de GitHub. La programación puede retrasarse o deshabilitarse por inactividad del repositorio; revisar ejecuciones. No se considera operativo hasta comprobar la ejecución, el descifrado, la restauración y las notificaciones. Objetivo inicial de frecuencia: 24 horas; RPO y RTO reales requieren medición y aceptación.
 
+Para comprobar las notificaciones sin interrumpir el servicio, ejecutar manualmente `MesaSmart operations` con `alert_test` activado. Solo se ejecuta un job que falla intencionalmente y no recibe secretos ni consulta la aplicación o la base. Confirmar la recepción del aviso en GitHub y correo. El fallo de esa ejecución es esperado y no acredita una caída del servicio. Mantener la opción desactivada en ejecuciones normales; no se activa con el calendario.
+
 ## Pruebas de carga
 
 `npm run test:load` realiza lecturas. Configurar `LOAD_TEST_URL`, `LOAD_TEST_REQUESTS` y `LOAD_TEST_CONCURRENCY` solo contra un entorno autorizado. Cada solicitud tiene tiempo máximo. `npm run test:load:orders` comprueba escrituras concurrentes con registros aislados y limpieza; exige `LOAD_TEST_WRITE=true`. Los resultados dependen del entorno y no representan capacidad productiva garantizada.

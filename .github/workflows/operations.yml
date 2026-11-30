@@ -2,6 +2,12 @@ name: MesaSmart operations
 
 on:
   workflow_dispatch:
+    inputs:
+      alert_test:
+        description: 'Probar notificaciones: genera un fallo intencional sin acceder al servicio ni a la base'
+        type: boolean
+        required: false
+        default: false
   schedule:
     - cron: '17 */6 * * *'
     - cron: '43 8 * * *'
@@ -14,8 +20,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  alert-test:
+    if: github.event_name == 'workflow_dispatch' && inputs.alert_test == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Intentional notification test
+        run: |
+          echo '::error::Prueba controlada de notificaciones. No es una incidencia de MesaSmart.'
+          echo 'Se espera que esta ejecución falle para comprobar la recepción de avisos.' >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
   deployment:
-    if: vars.OPS_MONITOR_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 */6 * * *')
+    if: inputs.alert_test != true && vars.OPS_MONITOR_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '17 */6 * * *')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     env:
@@ -30,7 +47,7 @@ jobs:
         run: node mesasmart-app/scripts/check-deployment.mjs
 
   backup:
-    if: vars.OPS_BACKUP_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '43 8 * * *')
+    if: inputs.alert_test != true && vars.OPS_BACKUP_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.schedule == '43 8 * * *')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
