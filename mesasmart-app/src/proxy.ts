@@ -19,7 +19,8 @@ export function proxy(request: NextRequest) {
     }
   }
   const response = NextResponse.next();
-  response.headers.set("Referrer-Policy", "no-referrer");
+  // Native POST forms need their Origin preserved for the CSRF check above.
+  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");

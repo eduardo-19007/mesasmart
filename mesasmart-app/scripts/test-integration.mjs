@@ -70,6 +70,9 @@ try {
   }
   assert.equal(tables.length, 2, "Dos mesas temporales libres");
   check("API administrativa sin sesión", (await request("/api/admin/staff")).status, 401);
+  const anonymousAdmin = await request("/admin");
+  check("Administración sin sesión redirige a login", anonymousAdmin.location, "/login");
+  check("Formularios conservan el origen", anonymousAdmin.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
   check("JSON malformado", (await request("/api/auth/login", { method: "POST", raw: "{" })).status, 400);
   check("Origen externo rechazado", (await request("/api/auth/login", { method: "POST", origin: "https://external.invalid", body: {} })).status, 403);
   check("Usuario de otro restaurante no inicia sesión", (await request("/api/auth/login", { method: "POST", body: { username: prefix + "_foreign", password } })).status, 401);
@@ -227,8 +230,13 @@ try {
   check("Auditoría administrativa disponible", audit.status, 200);
   check("Auditoría registra mesas", audit.body.data.some(event => event.action === "TABLE_CREATED" && event.target === managedCode), true);
   check("Auditoría registra contraseña propia", audit.body.data.some(event => event.action === "PASSWORD_CHANGED"), true);
-  check("Logout", (await request("/api/auth/logout", { method: "POST", cookie: kitchen })).status, 303);
+  check("Logout", (await request("/api/auth/logout", { method: "POST", cookie: kitchen, origin: new URL(base).origin })).status, 303);
   check("Cookie copiada revocada tras logout", (await request("/api/kitchen/orders", { cookie: kitchen })).status, 401);
+  check("Logout de administrador rechaza origen nulo", (await request("/api/auth/logout", { method: "POST", cookie: admin, origin: "null" })).status, 403);
+  const adminLogout = await request("/api/auth/logout", { method: "POST", cookie: admin, origin: new URL(base).origin });
+  check("Logout de administrador", adminLogout.status, 303);
+  check("Logout elimina cookie administrativa", adminLogout.headers.get("set-cookie")?.includes("mesasmart_staff=;"), true);
+  check("Administración rechaza sesión cerrada", (await request("/admin", { cookie: admin })).location, "/login");
   for(let n=0;n<11;n++) {
     const result = await request("/api/auth/login", { method: "POST", body: { username: prefix + "_blocked", password: "incorrect-password" } });
     if(n===10) check("Límite de intentos persistente", result.status, 429);
