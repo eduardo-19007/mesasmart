@@ -235,6 +235,7 @@ try {
   check("Logout de administrador rechaza origen nulo", (await request("/api/auth/logout", { method: "POST", cookie: admin, origin: "null" })).status, 403);
   const adminLogout = await request("/api/auth/logout", { method: "POST", cookie: admin, origin: new URL(base).origin });
   check("Logout de administrador", adminLogout.status, 303);
+  check("Logout vuelve al login sin host interno", adminLogout.location, "/login");
   check("Logout elimina cookie administrativa", adminLogout.headers.get("set-cookie")?.includes("mesasmart_staff=;"), true);
   check("Administración rechaza sesión cerrada", (await request("/admin", { cookie: admin })).location, "/login");
   for(let n=0;n<11;n++) {
