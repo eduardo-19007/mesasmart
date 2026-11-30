@@ -5,6 +5,13 @@ minutos entre confirmación y pedido listo, no tiempo desde llegada ni entrega.
 Variables disponibles al confirmar: minutos base y cantidad total de unidades.
 No se usan ready_at, duración ni estados futuros como predictores.
 
+El CSV requiere fechas con zona horaria explícita, cantidades enteras positivas
+compatibles con JavaScript y valores numéricos finitos positivos. La selección
+del modelo usa el mismo límite inferior de un minuto que la inferencia final.
+GitHub Actions reproduce el entrenamiento sintético, comprueba estas entradas
+y compara las 48 predicciones de prueba entre Python y JavaScript; sus resultados
+se conservan como artefactos de verificación, fuera del código versionado.
+
 ## Reproducción
 
 Desde mesasmart-app, con Python 3.12 y Node 22 disponibles:
@@ -12,6 +19,7 @@ Desde mesasmart-app, con Python 3.12 y Node 22 disponibles:
 ```powershell
 python -m pip install --target .ml-deps -r ml/requirements.txt
 python ml/train.py --demo
+python ml/test_training.py
 $env:ML_EXPORT_AUTHORIZED="true" # Solo con autorización real
 node scripts/export-ml-data.mjs
 python ml/train.py --csv ml/data/observed.csv --output ml/results/observed

@@ -20,6 +20,22 @@ from sklearn.preprocessing import StandardScaler
 FEATURES = ['baseline_minutes', 'quantity']
 
 
+def normalize_row(row):
+    instant = datetime.fromisoformat(row['created_at'].replace('Z', '+00:00'))
+    if instant.tzinfo is None or instant.utcoffset() is None:
+        raise ValueError('created_at must include an explicit timezone')
+    row['_time'] = instant.timestamp()
+    if not math.isfinite(row['_time']):
+        raise ValueError('Invalid timestamp')
+    for key in FEATURES + ['actual_minutes']:
+        row[key] = float(row[key])
+        if not math.isfinite(row[key]) or row[key] <= 0:
+            raise ValueError(f'Invalid positive finite value for {key}')
+    if not row['quantity'].is_integer() or row['quantity'] > 9007199254740991:
+        raise ValueError('quantity must be a positive safe integer')
+    return row
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--csv', type=Path)
@@ -40,12 +56,7 @@ def main():
     else:
         with args.csv.open(encoding='utf-8-sig', newline='') as stream:
             rows = list(csv.DictReader(stream))
-    for row in rows:
-        row['_time'] = datetime.fromisoformat(row['created_at'].replace('Z', '+00:00')).timestamp()
-        for key in FEATURES + ['actual_minutes']:
-            row[key] = float(row[key])
-            if not math.isfinite(row[key]) or row[key] <= 0:
-                raise ValueError(f'Invalid positive finite value for {key}')
+    rows = [normalize_row(row) for row in rows]
     rows.sort(key=lambda row: row['_time'])
     if len(rows) < 60:
         raise ValueError(f'Only {len(rows)} records; at least 60 required by this experiment, not by the syllabus.')
@@ -66,7 +77,8 @@ def main():
     for alpha in [0.1, 1.0, 10.0]:
         model = make_pipeline(StandardScaler(), Ridge(alpha=alpha))
         model.fit(xtrain, ytrain)
-        candidates.append((mean_absolute_error(yval, model.predict(xval)), alpha, model))
+        validation_predictions = [max(1, float(v)) for v in model.predict(xval)]
+        candidates.append((mean_absolute_error(yval, validation_predictions), alpha, model))
     _, alpha, model = min(candidates, key=lambda item: item[0])
     predictions = [max(1, float(v)) for v in model.predict(xtest)]
     baseline = [r['baseline_minutes'] for r in groups[2]]

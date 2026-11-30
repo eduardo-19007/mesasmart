@@ -3,6 +3,8 @@
 # dependencies
 /node_modules
 /.ml-deps/
+__pycache__/
+*.pyc
 /ml/data/
 /.pnp
 .pnp.*

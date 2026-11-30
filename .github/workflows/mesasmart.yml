@@ -39,6 +39,15 @@ jobs:
       - run: pnpm test:ml
       - run: pnpm test:ops
       - run: pnpm test:client
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reproduce experimental training and portable inference
+        run: |
+          python -m pip install --target .ml-deps -r ml/requirements.txt
+          python ml/test_training.py
+          python ml/train.py --demo --output qa/ml-demo
+          node scripts/verify-ml-inference.mjs qa/ml-demo
       - run: pnpm build
       - run: pnpm db:migrate
       - run: pnpm check:config
